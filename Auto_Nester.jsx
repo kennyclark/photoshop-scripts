@@ -13,10 +13,9 @@ function getAllArtLayers(parent, list) {
     }
 }
 
-// MaxRects 2D Bin Packer
-function MaxRectsPacker(binWidth, binHeight, allowRotate) {
+// MaxRects 2D Bin Packer (evaluates 0° and 90° rotation prioritizing lowest bottom edge)
+function MaxRectsPacker(binWidth, binHeight) {
     this.freeRects = [{ x: 0, y: 0, w: binWidth, h: binHeight }];
-    this.allowRotate = allowRotate;
 }
 
 MaxRectsPacker.prototype.insert = function(w, h) {
@@ -29,7 +28,7 @@ MaxRectsPacker.prototype.insert = function(w, h) {
     for (var i = 0; i < this.freeRects.length; i++) {
         var rect = this.freeRects[i];
 
-        // 1. Evaluate 0 deg (upright)
+        // 1. Evaluate 0° (upright)
         if (w <= rect.w && h <= rect.h) {
             var bottomY = rect.y + h;
             var leftoverHoriz = Math.abs(rect.w - w);
@@ -46,9 +45,9 @@ MaxRectsPacker.prototype.insert = function(w, h) {
             }
         }
 
-        // 2. Evaluate 90 deg (rotated sideways) if enabled
-        if (this.allowRotate && h <= rect.w && w <= rect.h) {
-            var rotBottomY = rect.y + w;
+        // 2. Evaluate 90° (rotated sideways)
+        if (h <= rect.w && w <= rect.h) {
+            var rotBottomY = rect.y + w; // 'w' becomes the new height when rotated
             var rotLeftoverHoriz = Math.abs(rect.w - h);
             if (
                 rotBottomY < bestBottomY ||
@@ -66,6 +65,7 @@ MaxRectsPacker.prototype.insert = function(w, h) {
 
     if (!found) return null;
 
+    // Split intersecting free rectangles around the newly placed piece
     var numRects = this.freeRects.length;
     for (var j = 0; j < numRects; j++) {
         if (this.splitFreeNode(this.freeRects[j], bestNode)) {
@@ -123,154 +123,40 @@ MaxRectsPacker.prototype.pruneFreeList = function() {
     }
 };
 
-// Build ScriptUI Dialog Window (Image Processor Style)
-function showPackerDialog() {
-    var win = new Window("dialog", "Sublimation Auto-Packer (MaxRects)");
-    win.orientation = "column";
-    win.alignChildren = ["fill", "top"];
-    win.spacing = 12;
-    win.margins = 16;
-
-    // Load previously saved settings if available
-    var savedWidth = "35.5";
-    var savedGap = "0.2";
-    var savedUnitIndex = 0; // 0 = Inches, 1 = Centimeters, 2 = Millimeters
-    var savedRotate = true;
-
-    try {
-        var desc = app.getCustomOptions("SubliMaxRectsPackerSettings");
-        if (desc.hasKey(stringIDToTypeID("rollWidth"))) savedWidth = desc.getString(stringIDToTypeID("rollWidth"));
-        if (desc.hasKey(stringIDToTypeID("gap"))) savedGap = desc.getString(stringIDToTypeID("gap"));
-        if (desc.hasKey(stringIDToTypeID("unitIndex"))) savedUnitIndex = desc.getInteger(stringIDToTypeID("unitIndex"));
-        if (desc.hasKey(stringIDToTypeID("allowRotate"))) savedRotate = desc.getBoolean(stringIDToTypeID("allowRotate"));
-    } catch (e) {}
-
-    // Section 1: Roll & Spacing Settings
-    var pnlDimensions = win.add("panel", undefined, "1. Roll & Spacing Setup");
-    pnlDimensions.orientation = "column";
-    pnlDimensions.alignChildren = ["fill", "top"];
-    pnlDimensions.margins = 15;
-    pnlDimensions.spacing = 10;
-
-    // Row: Units
-    var grpUnit = pnlDimensions.add("group");
-    grpUnit.add("statictext", undefined, "Measurement Unit:").preferredSize.width = 145;
-    var ddUnit = grpUnit.add("dropdownlist", undefined, ["Inches (in)", "Centimeters (cm)", "Millimeters (mm)"]);
-    ddUnit.selection = savedUnitIndex;
-    ddUnit.preferredSize.width = 140;
-
-    // Row: Printable Roll Width
-    var grpWidth = pnlDimensions.add("group");
-    grpWidth.add("statictext", undefined, "Printable Roll Width:").preferredSize.width = 145;
-    var txtWidth = grpWidth.add("edittext", undefined, savedWidth);
-    txtWidth.preferredSize.width = 90;
-    var lblWidthUnit = grpWidth.add("statictext", undefined, "in");
-    lblWidthUnit.preferredSize.width = 30;
-
-    // Row: Cut Gap
-    var grpGap = pnlDimensions.add("group");
-    grpGap.add("statictext", undefined, "Spacing Between Layers:").preferredSize.width = 145;
-    var txtGap = grpGap.add("edittext", undefined, savedGap);
-    txtGap.preferredSize.width = 90;
-    var lblGapUnit = grpGap.add("statictext", undefined, "in");
-    lblGapUnit.preferredSize.width = 30;
-
-    // Update unit labels dynamically when dropdown changes
-    function updateUnitLabels() {
-        var shortUnit = "in";
-        if (ddUnit.selection.index === 1) shortUnit = "cm";
-        if (ddUnit.selection.index === 2) shortUnit = "mm";
-        lblWidthUnit.text = shortUnit;
-        lblGapUnit.text = shortUnit;
-    }
-    updateUnitLabels();
-    ddUnit.onChange = updateUnitLabels;
-
-    // Section 2: Nesting Options
-    var pnlOptions = win.add("panel", undefined, "2. Nesting Behavior");
-    pnlOptions.orientation = "column";
-    pnlOptions.alignChildren = ["left", "top"];
-    pnlOptions.margins = 15;
-    pnlOptions.spacing = 8;
-
-    var chkRotate = pnlOptions.add("checkbox", undefined, "Auto-rotate layers 90 deg for tightest fit (lowest height)");
-    chkRotate.value = savedRotate;
-
-    // Action Buttons (Run / Cancel on the right)
-    var grpButtons = win.add("group");
-    grpButtons.alignment = "right";
-    var btnCancel = grpButtons.add("button", undefined, "Cancel", { name: "cancel" });
-    var btnRun = grpButtons.add("button", undefined, "Run", { name: "ok" });
-
-    txtWidth.active = true;
-
-    if (win.show() !== 1) return null;
-
-    var parsedWidth = parseFloat(txtWidth.text);
-    var parsedGap = parseFloat(txtGap.text);
-
-    if (isNaN(parsedWidth) || parsedWidth <= 0 || isNaN(parsedGap) || parsedGap < 0) {
-        alert("Please enter valid positive numbers for Roll Width and Spacing.");
-        return null;
+function autoPackMaxRects() {
+    if (app.documents.length === 0) {
+        alert("Please open a document with your print layers first.");
+        return;
     }
 
-    // Save preferences for next time
-    try {
-        var saveDesc = new ActionDescriptor();
-        saveDesc.putString(stringIDToTypeID("rollWidth"), txtWidth.text);
-        saveDesc.putString(stringIDToTypeID("gap"), txtGap.text);
-        saveDesc.putInteger(stringIDToTypeID("unitIndex"), ddUnit.selection.index);
-        saveDesc.putBoolean(stringIDToTypeID("allowRotate"), chkRotate.value);
-        app.putCustomOptions("SubliMaxRectsPackerSettings", saveDesc, true);
-    } catch (e) {}
-
-    return {
-        rollWidth: parsedWidth,
-        gap: parsedGap,
-        unitIndex: ddUnit.selection.index,
-        allowRotate: chkRotate.value
-    };
-}
-
-function executePacking(settings) {
     var doc = app.activeDocument;
     var originalRulerUnits = app.preferences.rulerUnits;
+    app.preferences.rulerUnits = Units.INCHES;
 
-    var psUnit = Units.INCHES;
-    var unitLabel = "\"";
-    var maxTempHeight = 300; // 300 inches
+    // 1. User Inputs
+    var rollWidthInput = prompt("Enter printable roll width (in inches):", "35.5");
+    if (rollWidthInput === null) return;
+    var rollWidth = parseFloat(rollWidthInput);
 
-    if (settings.unitIndex === 1) {
-        psUnit = Units.CM;
-        unitLabel = " cm";
-        maxTempHeight = 762; // ~300 in in cm
-    } else if (settings.unitIndex === 2) {
-        psUnit = Units.MM;
-        unitLabel = " mm";
-        maxTempHeight = 7620; // ~300 in in mm
-    }
+    var gapInput = prompt("Enter spacing gap between pieces (in inches):", "0.2");
+    if (gapInput === null) return;
+    var gap = parseFloat(gapInput);
 
-    app.preferences.rulerUnits = psUnit;
-    var unitStr = (settings.unitIndex === 0) ? "in" : (settings.unitIndex === 1 ? "cm" : "mm");
-
-    var rollWidth = settings.rollWidth;
-    var gap = settings.gap;
-
-    // Collect individual unlocked visible ArtLayers
+    // 2. Collect all individual unlocked visible ArtLayers
     var rawLayers = [];
     getAllArtLayers(doc, rawLayers);
 
     var items = [];
     for (var i = 0; i < rawLayers.length; i++) {
         var layer = rawLayers[i];
-        var b = layer.bounds; // [left, top, right, bottom]
-        var w = b[2].as(unitStr) - b[0].as(unitStr);
-        var h = b[3].as(unitStr) - b[1].as(unitStr);
+        var b = layer.bounds;
+        var w = b[2].as("in") - b[0].as("in");
+        var h = b[3].as("in") - b[1].as("in");
 
         if (w > 0 && h > 0) {
-            var checkDim = settings.allowRotate ? Math.min(w, h) : w;
-            if (checkDim + gap > rollWidth) {
-                alert("Layer '" + layer.name + "' (" + w.toFixed(2) + unitLabel + " x " + h.toFixed(2) + unitLabel + ") is wider than the roll width.");
+            var minDim = Math.min(w, h);
+            if (minDim + gap > rollWidth) {
+                alert("Layer '" + layer.name + "' (" + w.toFixed(2) + "\" x " + h.toFixed(2) + "\") is wider than the roll width even when rotated.");
                 app.preferences.rulerUnits = originalRulerUnits;
                 return;
             }
@@ -290,18 +176,19 @@ function executePacking(settings) {
         return;
     }
 
-    // Sort largest area first
+    // 3. Sort largest area first
     items.sort(function(a, b) {
         return b.area - a.area;
     });
 
-    // Expand canvas temporarily
-    doc.resizeCanvas(UnitValue(rollWidth, unitStr), UnitValue(maxTempHeight, unitStr), AnchorPosition.TOPLEFT);
+    // 4. Expand temporary canvas height
+    var maxTempHeight = 300;
+    doc.resizeCanvas(UnitValue(rollWidth, "in"), UnitValue(maxTempHeight, "in"), AnchorPosition.TOPLEFT);
 
-    // Run MaxRects packer
+    // 5. Pack every layer using MaxRects
     var usableW = rollWidth - gap;
     var usableH = maxTempHeight - gap;
-    var packer = new MaxRectsPacker(usableW, usableH, settings.allowRotate);
+    var packer = new MaxRectsPacker(usableW, usableH);
     var maxUsedY = 0;
 
     for (var j = 0; j < items.length; j++) {
@@ -309,7 +196,7 @@ function executePacking(settings) {
         var placement = packer.insert(item.width + gap, item.height + gap);
 
         if (!placement) {
-            alert("Could not fit all layers within the maximum temporary roll height.");
+            alert("Could not fit all layers within 300 inches of roll height.");
             break;
         }
 
@@ -320,10 +207,10 @@ function executePacking(settings) {
         var targetX = placement.x + gap;
         var targetY = placement.y + gap;
         var currentBounds = item.layer.bounds;
-        var deltaX = targetX - currentBounds[0].as(unitStr);
-        var deltaY = targetY - currentBounds[1].as(unitStr);
+        var deltaX = targetX - currentBounds[0].as("in");
+        var deltaY = targetY - currentBounds[1].as("in");
 
-        item.layer.translate(UnitValue(deltaX, unitStr), UnitValue(deltaY, unitStr));
+        item.layer.translate(UnitValue(deltaX, "in"), UnitValue(deltaY, "in"));
 
         var bottomEdge = targetY + (placement.rotated ? item.width : item.height);
         if (bottomEdge > maxUsedY) {
@@ -331,29 +218,15 @@ function executePacking(settings) {
         }
     }
 
-    // Trim canvas height to final layout bottom
+    // 6. Crop canvas height cleanly to the bottom of the lowest piece + gap
     var finalHeight = maxUsedY + gap;
-    doc.resizeCanvas(UnitValue(rollWidth, unitStr), UnitValue(finalHeight, unitStr), AnchorPosition.TOPLEFT);
+    doc.resizeCanvas(UnitValue(rollWidth, "in"), UnitValue(finalHeight, "in"), AnchorPosition.TOPLEFT);
 
     app.preferences.rulerUnits = originalRulerUnits;
     alert(
-        "Done! Packed " + items.length + " layers onto a " +
-        rollWidth + unitLabel + " x " + finalHeight.toFixed(2) + unitLabel + " canvas."
+        "Done! Tightly packed " + items.length + " layers onto a " +
+        rollWidth + "\" x " + finalHeight.toFixed(2) + "\" canvas."
     );
 }
 
-var activePackSettings = null;
-
-function main() {
-    if (app.documents.length === 0) {
-        alert("Please open a document with your print layers first.");
-        return;
-    }
-
-    activePackSettings = showPackerDialog();
-    if (activePackSettings === null) return;
-
-    app.activeDocument.suspendHistory("Sublimation Auto-Packer (MaxRects)", "executePacking(activePackSettings)");
-}
-
-main();
+app.activeDocument.suspendHistory("MaxRects Auto Pack All Layers", "autoPackMaxRects()");
