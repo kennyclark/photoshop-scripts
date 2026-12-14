@@ -1,5 +1,5 @@
 
-#target photoshop
+//@target photoshop
 
 /*
     Adjustment Layer Baker

@@ -1,4 +1,5 @@
-#target photoshop
+//@target photoshop
+
 app.bringToFront();
 
 // ============================================================

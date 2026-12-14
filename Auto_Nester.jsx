@@ -1,3 +1,5 @@
+//@target photoshop
+
 function getAllArtLayers(parent, list) {
     for (var i = 0; i < parent.layers.length; i++) {
         var current = parent.layers[i];
